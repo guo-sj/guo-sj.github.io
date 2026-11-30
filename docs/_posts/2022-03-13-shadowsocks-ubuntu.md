@@ -435,7 +435,35 @@ guosj-mac-mini   38291   0.0  0.0 410724096   1472 s002  S+    9:39上午   0:00
 guosj-mac-mini   38289   0.0  0.0 410734160   2384 s002  S+    9:39上午   0:00.01 /bin/zsh -c (ps aux | grep -i v2ray)>/var/folders/64/72549wbd2y7bzyyn4nhhlt6r0000gn/T/vdg5H9k/174 2>&1
 ```
 
-如果需要图形界面也走代理，那么我们可以直接在系统设置中直接搜索 `proxy -> SOCKS 代理`，输入 config.json 文件中指定的 ip 和 端口即可。
+如果需要图形界面（Chrome / Edge / Safari）也走代理，光设环境变量是不够的——浏览器不读 `ALL_PROXY`，它读的是系统代理。推荐走配置里的 HTTP inbound（我这里开在 1081）：
+
+```
+browser <---> system proxy (HTTP 127.0.0.1:1081) <---> xray <---> server
+```
+
+如果 config.json 里只有 socks inbound，先补一个 http inbound：
+```json
+{
+    "port": 1081,
+    "listen": "127.0.0.1",
+    "protocol": "http",
+    "settings": {}
+}
+```
+
+然后在系统设置里配置：网络 -> Wi-Fi -> 详细信息 -> 代理，打开「网页代理 (HTTP)」和「安全网页代理 (HTTPS)」，都填 `127.0.0.1` / `1081`。命令行等效操作：
+```sh
+sudo networksetup -setwebproxy "Wi-Fi" 127.0.0.1 1081
+sudo networksetup -setsecurewebproxy "Wi-Fi" 127.0.0.1 1081
+sudo networksetup -setwebproxystate "Wi-Fi" on
+sudo networksetup -setsecurewebproxystate "Wi-Fi" on
+```
+
+关掉的话把最后两行的 `on` 改成 `off`。
+
+为什么用 HTTP 而不是 SOCKS：走 HTTP 代理时，HTTPS 请求是以 `CONNECT 域名:443` 的形式交给代理的，域名由节点那边解析，本地不查 DNS；而 macOS 的 SOCKS 系统代理会让应用自己先解析域名，碰上被污染的域名照样连错。
+
+另外注意，系统代理和代理进程是绑定的，代理一停浏览器就全断了，所以最好给代理配上开机自启。
 
 至此，v2ray 的安装和配置已经正式完成了。
 
