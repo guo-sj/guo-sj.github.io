@@ -439,6 +439,9 @@ guosj-mac-mini   38289   0.0  0.0 410734160   2384 s002  S+    9:39上午   0:00
 
 至此，v2ray 的安装和配置已经正式完成了。
 
+> 注意：这里用的 V2Fly v2ray 5.33.0 **不支持 REALITY**，如果节点是 VLESS + Reality，
+> 请直接跳到后面的[《VLESS Reality 连接失败》](#vless-reality-连接失败)，换 Xray 内核。
+
 ### 定位手段
 
 2026/07/26 号突然发现上不了外网了，折腾了一会，这里记录一下这个过程。
@@ -448,5 +451,132 @@ guosj-mac-mini   38289   0.0  0.0 410734160   2384 s002  S+    9:39上午   0:00
 1. 先把服务停掉：`launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.v2ray.v2ray.plist`
 2. 更新配置文件 `/usr/local/etc/v2ray/config.json` 中的域名
 3. 再把服务起起来：`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.v2ray.v2ray.plist`
+
+#### VLESS Reality 连接失败
+
+2026/11/30 号，Just My Socks 的节点列表里三台都换成了 VLESS + Reality（原来那台 Shadowsocks
+标注「即将退役」），照着上文的思路改配置，结果怎么都连不上，日志报：
+
+```
+failed to decode response header > proxy/vless/encoding:
+unexpected response version. Expecting 0 but actually 72
+```
+
+`72` 是 ASCII 的 `H`，意思是客户端读到的「VLESS 响应」其实是一个 HTTP 页面。排查过程值得记一笔。
+
+**第一步：确认基础连通性**
+
+```sh
+nc -z <server_ip> 443                                   # TCP 通
+nslookup <server_domain>                                # 域名解析正确，没被污染
+openssl s_client -connect <server_ip>:443 -servername portal.citygrainla.com
+```
+
+`openssl` 能拿到伪装站点的正规证书（Let's Encrypt 签给 `portal.citygrainla.com`），说明服务器端的
+Reality 是正常工作的，问题在客户端。
+
+**第二步：抓客户端首包（关键）**
+
+把配置里的 `address` 指向本地一个监听端口，看客户端到底发出去了什么：
+
+```python
+import socket
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(('127.0.0.1', 14444))
+s.listen(1)
+c, _ = s.accept()
+print(c.recv(64)[:16].hex())
+```
+
+输出：
+
+```
+00173c7e17f35241de93db543d920f12
+```
+
+`00` + UUID 的**明文**，这是 VLESS 的请求头。而正常的 Reality 连接，这里应该是 TLS ClientHello
+（`16 03 01 ...`）。也就是说**客户端根本没做 TLS/Reality 握手，直接把明文发给了服务器**，
+服务器那头的 TLS 端口不认，回了个 HTTP 错误页，客户端读到 `H` 就报了 `unexpected response version`。
+
+**根因**：`/usr/local/bin/v2ray` 是 V2Fly 的 v2ray 5.33.0，它的 transport 里只有 `tls`、
+`websocket`、`grpc`，**没有 reality 实现**（`strings` 里搜不到 `reality`、`shortId`、
+`xtls-rprx-vision`）。配置里的 `"security": "reality"` 被静默忽略，于是明文直发。
+
+这个坑阴险的地方在于：报错看起来特别像 public key / shortId 填错了，很容易花大把时间去
+逐个试密钥，实际上怎么填都没用。
+
+**解决**：换一个支持 Reality 的内核。Reality 是 Xray 先实现的，最稳的是直接用 Xray-core。
+我 Mac 上装了 v2rayN.app，它自带 xray 内核（`Xray 25.5.16`），直接拿来用：
+
+```sh
+XRAY="$HOME/Library/Application Support/v2rayN/bin/xray/xray"
+"$XRAY" run -c ~/Desktop/v2ray-config/config.json
+```
+
+VLESS Reality 的 outbound 大致长这样（三台节点共用同一套参数，只有 `address` 不同）：
+
+```json
+{
+  "protocol": "vless",
+  "tag": "proxy",
+  "settings": {
+    "vnext": [
+      {
+        "address": "c35s2.portablesubmarines.com",
+        "port": 443,
+        "users": [
+          {
+            "id": "<Service UUID>",
+            "encryption": "none",
+            "flow": "xtls-rprx-vision"
+          }
+        ]
+      }
+    ]
+  },
+  "streamSettings": {
+    "network": "tcp",
+    "security": "reality",
+    "realitySettings": {
+      "serverName": "portal.citygrainla.com",
+      "fingerprint": "chrome",
+      "publicKey": "<Public Key>",
+      "shortId": "<Short ID>"
+    }
+  }
+}
+```
+
+验证：
+
+```sh
+curl -sS --socks5-hostname 127.0.0.1:1080 https://api.ipify.org
+107.182.187.46   # 出口 IP 变成节点 IP，说明代理生效
+```
+
+另外，之前用 launchd 配的开机自启也要一起改成指向 xray，否则开机起来的还是一个不支持
+Reality 的 v2ray：
+
+```xml
+<key>ProgramArguments</key>
+<array>
+  <string>/Users/guosj-mac-mini/Library/Application Support/v2rayN/bin/xray/xray</string>
+  <string>run</string>
+  <string>-c</string>
+  <string>/Users/guosj-mac-mini/Desktop/v2ray-config/config.json</string>
+</array>
+```
+
+顺带把那个指向 `/usr/local/bin/v2ray`、一直失败重启的旧服务也清掉了：
+
+```sh
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.v2ray.v2ray.plist
+sudo launchctl bootout system/com.v2ray.v2ray
+sudo rm /Library/LaunchDaemons/com.v2ray.v2ray.plist
+```
+
+**一句话总结**：看到 `unexpected response version ... actually 72`，先抓包确认客户端有没有发出
+TLS，再怀疑密钥；V2Fly 的 v2ray 不等于 Xray，Reality 这种新协议还是得用 xray 内核。
 
 以上。
