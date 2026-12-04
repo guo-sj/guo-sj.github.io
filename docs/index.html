@@ -1,0 +1,19 @@
+---
+layout: home
+title: 我是郭世杰
+list_title: 文章
+lang: zh-CN
+---
+
+<p class="home-intro">这里记录写代码时解决的小问题，也写旅行、乒乓球和日常。</p>
+
+<form id="article-search-form" class="article-search" role="search" method="get" hidden
+      data-index-url="{{ '/assets/search-index.json' | relative_url }}">
+  <div class="search-controls">
+    <input id="search-query" type="search" name="q" aria-label="按标题或分类搜索文章" placeholder="搜索文章标题或分类">
+    <button type="submit">搜索</button>
+  </div>
+  <p id="search-status" role="status"></p>
+</form>
+
+<script type="module" src="{{ '/assets/search.js' | relative_url }}"></script>
