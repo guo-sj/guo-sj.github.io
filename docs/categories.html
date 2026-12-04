@@ -4,21 +4,53 @@ permalink: /categories/
 title: Categories
 ---
 
+{% assign categories = site.categories | sort %}
+{% assign featured_names = 'AI,Git,Linux,Ping-pong,Tour,Vim' | split: ',' %}
 
-<div id="archives">
-{% for category in site.categories %}
-  <div class="archive-group">
-    {% capture category_name %}{{ category | first }}{% endcapture %}
-    <div id="#{{ category_name | slugize }}"></div>
-    <p></p>
+<div class="category-archive">
+  <nav class="category-index" aria-label="分类索引">
+    {% assign featured_count = 0 %}
+    <ul class="category-links">
+      {% for name in featured_names %}
+        {% assign posts = site.categories[name] %}
+        {% if posts %}
+          {% assign featured_count = featured_count | plus: 1 %}
+          <li><a href="#{{ name | slugize | escape }}">{{ name | escape }} <span>{{ posts.size }} 篇</span></a></li>
+        {% endif %}
+      {% endfor %}
+    </ul>
 
-    <h3 class="category-head">{{ category_name }}</h3>
-    <a name="{{ category_name | slugize }}"></a>
-    {% for post in site.categories[category_name] %}
-    <article class="archive-item">
-      <h4><a href="{{ site.baseurl }}{{ post.url }}">{{post.title}}</a></h4>
-    </article>
+    {% assign remaining_count = categories.size | minus: featured_count %}
+    {% if remaining_count > 0 %}
+      <details class="category-more">
+        <summary>更多分类（{{ remaining_count }}）</summary>
+        <ul class="category-links">
+          {% for category in categories %}
+            {% assign name = category | first %}
+            {% unless featured_names contains name %}
+              {% assign posts = category | last %}
+              <li><a href="#{{ name | slugize | escape }}">{{ name | escape }} <span>{{ posts.size }} 篇</span></a></li>
+            {% endunless %}
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  </nav>
+
+  <div id="archives">
+    {% for category in categories %}
+      {% assign name = category | first %}
+      {% assign posts = category | last %}
+      {% assign slug = name | slugize %}
+      <section class="archive-group" id="{{ slug | escape }}">
+        <!-- Keep links to the original double-hash fragment working. -->
+        <h2 class="category-head" id="#{{ slug | escape }}">{{ name | escape }}</h2>
+        <ul class="archive-posts">
+          {% for post in posts %}
+            <li><a href="{{ post.url | relative_url | escape }}">{{ post.title | escape }}</a></li>
+          {% endfor %}
+        </ul>
+      </section>
     {% endfor %}
   </div>
-{% endfor %}
 </div>
